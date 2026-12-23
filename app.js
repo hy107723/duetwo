@@ -83,18 +83,28 @@ async function refresh() {
   ]);
   links = f.data || []; unread = u.data || [];
   await loadNames([...links.map(other), ...unread.map(m => m.from_id)]);
-  const n = links.filter(r => r.status === 'pending' && r.to_id === me.id).length + unread.length;
-  $('count').textContent = n; $('count').hidden = !n;
+  badges();
   render();
+}
+
+// 확인한 친구 요청은 이 브라우저에 기억합니다
+const seenKey = () => 'seenReq:' + me.id;
+const seenReq = () => { try { return JSON.parse(localStorage.getItem(seenKey())) || []; } catch { return []; } };
+const incoming = () => links.filter(r => r.status === 'pending' && r.to_id === me.id);
+function badges() {
+  const seen = seenReq();
+  for (const [id, n] of [['reqCount', incoming().filter(r => !seen.includes(r.id)).length], ['recentCount', unread.length]]) {
+    $(id).textContent = n; $(id).hidden = !n;
+  }
 }
 
 /* ---------- 화면 ---------- */
 const row = (name, ...actions) => el('div', { className: 'row' }, el('span', { textContent: name }), ...actions);
 const friends = () => links.filter(r => r.status === 'accepted').map(other);
-const requestRows = () => links.filter(r => r.status === 'pending' && r.to_id === me.id).map(r =>
+const requestRows = () => incoming().map(r =>
   row(`${names[r.from_id]}님의 친구 요청`,
     btn('수락', async () => { await db.from('friendships').update({ status: 'accepted' }).eq('id', r.id); refresh(); }),
-    btn('거절', async () => { await db.from('friendships').delete().eq('id', r.id); refresh(); }, 'alt')));
+    btn('거부', async () => { await db.from('friendships').delete().eq('id', r.id); refresh(); }, 'alt')));
 
 let version = 0;
 async function render() {
@@ -106,21 +116,25 @@ async function render() {
     items = friends().map(id => row(names[id], btn('메시지', () => openChat(id)), btn('📞 전화', () => call(id))));
   } else if (tab === 'requests') {
     title = '친구 요청'; empty = '받은 요청이 없어요.';
-    items = [...requestRows(), ...links.filter(r => r.status === 'pending' && r.from_id === me.id)
-      .map(r => row(`${names[r.to_id]}님에게 보냄`, el('small', { textContent: '대기 중' })))];
-  } else if (tab === 'alerts') {
-    title = '알림'; empty = '새 알림이 없어요.';
-    const from = [...new Set(unread.map(m => m.from_id))];
-    items = [...requestRows(), ...from.map(id => row(`${names[id]}님의 새 메시지`, btn('열기', () => openChat(id))))];
+    items = requestRows();
+    try { localStorage.setItem(seenKey(), JSON.stringify(incoming().map(r => r.id))); } catch {}
+    badges();
   } else {
-    title = '최근 기록'; empty = '주고받은 기록이 없어요.';
-    const { data } = await db.from('messages').select('*').order('id', { ascending: false }).limit(100);
-    await loadNames((data || []).map(other));
-    const seen = new Set();
-    items = (data || []).filter(m => !seen.has(other(m)) && seen.add(other(m))).map(m =>
-      row(`${names[other(m)]}: ${m.body.slice(0, 40)}`,
-        el('small', { textContent: new Date(m.created_at).toLocaleDateString('ko') }),
-        btn('열기', () => openChat(other(m)), 'alt')));
+    title = '최근 기록'; empty = '받은 전화나 메시지가 없어요.';
+    const { data } = await db.from('messages').select('*').eq('to_id', me.id).order('id', { ascending: false }).limit(100);
+    await loadNames((data || []).map(m => m.from_id));
+    if (v !== version || peer || tab !== 'recent') return;
+    items = (data || []).map(m =>
+      row(`${m.read_at ? '' : '🔴 '}${names[m.from_id]}: ${m.body.startsWith('📞') ? '📞 음성 전화가 왔어요' : m.body.slice(0, 40)}`,
+        el('small', { textContent: new Date(m.created_at).toLocaleString('ko', { dateStyle: 'short', timeStyle: 'short' }) }),
+        btn('열기', () => openChat(m.from_id), 'alt')));
+    const fresh = (data || []).filter(m => !m.read_at).map(m => m.id);
+    if (unread.length) {
+      // 최근 기록을 열면 모두 확인한 것으로 처리합니다
+      const { error } = await db.from('messages').update({ read_at: new Date().toISOString() })
+        .eq('to_id', me.id).is('read_at', null).lte('id', Math.max(0, ...fresh, ...unread.map(m => m.id)));
+      if (!error) { unread = []; badges(); }
+    }
   }
   if (v !== version || peer) return;
   $('view').replaceChildren(el('h2', { textContent: title }), ...(items.length ? items : [el('p', { textContent: empty })]));
@@ -162,12 +176,13 @@ async function renderChat() {
 $('dock').onclick = async e => {
   const t = e.target.closest('[data-tab]')?.dataset.tab;
   if (!t) return $('dock').classList.toggle('open');
-  if (t === 'logout') return db.auth.signOut();
   $('dock').classList.remove('open'); document.activeElement.blur();
   $('search').hidden = t !== 'search';
   if (t === 'search') return $('q').focus();
   tab = t; peer = null; render();
 };
+
+$('logout').onclick = () => db.auth.signOut();
 
 let timer;
 $('q').oninput = () => {
