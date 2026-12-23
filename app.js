@@ -71,15 +71,35 @@ async function start(user) {
       p => queue = queue.then(() => onSignal(p.new)).catch(() => endCall('통화 연결에 실패했습니다.')))
     .subscribe();
   await loadNames([me.id]);
+  $('myName').textContent = names[me.id]; $('myFace').src = face(me.id);
   await refresh();
 }
 
 /* ---------- 데이터 ---------- */
+const photos = {};
+const face = id => photos[id] || 'data:image/svg+xml,' + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect width="128" height="128" fill="#ddd"/><text x="64" y="86" font-size="60" text-anchor="middle">${(names[id] || '?')[0].replace(/[<&]/, '?')}</text></svg>`);
+$('me').onclick = () => $('photo').click();
+$('photo').onchange = async () => {
+  const file = $('photo').files[0];
+  if (!file) return;
+  try {
+    const img = await createImageBitmap(file), side = Math.min(img.width, img.height);
+    const c = el('canvas', { width: 160, height: 160 });
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 160, 160);
+    const avatar = c.toDataURL('image/jpeg', .8);
+    const { error } = await db.from('profiles').update({ avatar }).eq('id', me.id);
+    if (error) return toast('사진 저장 실패: ' + error.message);
+    photos[me.id] = avatar; $('myFace').src = avatar; toast('프로필 사진을 바꿨어요.');
+  } catch { toast('이 사진은 사용할 수 없어요.'); }
+  $('photo').value = '';
+};
+
 async function loadNames(ids) {
   const need = [...new Set(ids)].filter(i => !names[i]);
   if (!need.length) return;
-  const { data } = await db.from('profiles').select('id,nickname').in('id', need);
-  data?.forEach(p => names[p.id] = p.nickname);
+  const { data } = await db.from('profiles').select('*').in('id', need);
+  data?.forEach(p => { names[p.id] = p.nickname; photos[p.id] = p.avatar; });
 }
 const other = r => r.from_id === me.id ? r.to_id : r.from_id;
 
@@ -265,7 +285,48 @@ $('q').oninput = () => {
 let pc, stream, callPeer, callId, ice = [], queue = Promise.resolve(), ringTimer;
 const send = (to, type, data = {}, id = callId) => db.from('signals').insert({ to_id: to, type, data: { ...data, callId: id } }).then();
 
+let dc, vsender, vtrack, vmode;
+const share = () => dc?.readyState === 'open' && dc.send(JSON.stringify({ v: !!vtrack, m: stream?.getAudioTracks()[0].enabled === false }));
+const tile = (id, key) => el('div', { className: 'tile', id: key },
+  el('img', { src: face(id), alt: '' }), el('video', { autoplay: true, muted: true, playsInline: true }), el('b', { textContent: names[id] }));
+function paint() {
+  if (!$('mic')) return;
+  const muted = stream?.getAudioTracks()[0].enabled === false;
+  $('mic').textContent = muted ? '🔇 음소거 중' : '🎤 마이크';
+  $('cam').textContent = vmode === 'cam' ? '📷 카메라 끄기' : '📷 카메라 켜기';
+  $('screen').textContent = vmode === 'screen' ? '🖥️ 공유 중지' : '🖥️ 화면 공유';
+  $('mine').classList.toggle('on', !!vtrack);
+  $('mine').querySelector('video').srcObject = vtrack ? new MediaStream([vtrack]) : null;
+}
+async function setVideo(mode) {
+  if (!vsender) return;
+  let t = null;
+  if (vmode !== mode) {
+    try {
+      const s = mode === 'cam' ? await navigator.mediaDevices.getUserMedia({ video: true }) : await navigator.mediaDevices.getDisplayMedia({ video: true });
+      t = s.getVideoTracks()[0];
+    } catch { return toast(mode === 'cam' ? '카메라를 사용할 수 없어요.' : '화면을 공유할 수 없어요.'); }
+    if (!vsender) return t.stop();
+  }
+  vtrack?.stop(); vtrack = t; vmode = t ? mode : null;
+  await vsender.replaceTrack(t);
+  if (t) t.onended = () => vtrack === t && setVideo(mode);
+  paint(); share();
+}
+function callScreen(status) {
+  const b = (id, text, fn, cls = 'alt') => Object.assign(btn(text, fn, cls), { id });
+  $('call').hidden = false; $('call').className = 'full';
+  $('call').replaceChildren(el('h2', { id: 'status', textContent: status }),
+    el('div', { className: 'tiles' }, tile(me.id, 'mine'), tile(callPeer, 'them')),
+    el('div', { className: 'controls' },
+      b('mic', '🎤 마이크', () => { const a = stream?.getAudioTracks()[0]; if (a) { a.enabled = !a.enabled; paint(); share(); } }),
+      b('cam', '📷 카메라 켜기', () => setVideo('cam')),
+      b('screen', '🖥️ 화면 공유', () => setVideo('screen')),
+      b('end', '📞 끊기', hangup, 'bad')));
+}
+
 function callBox(text, ...actions) {
+  $('call').className = '';
   $('call').hidden = false;
   $('call').replaceChildren(el('b', { textContent: text }), ...actions);
 }
@@ -277,9 +338,20 @@ async function setup() {
   pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
   stream.getTracks().forEach(t => pc.addTrack(t, stream));
   pc.onicecandidate = e => e.candidate && send(callPeer, 'ice', { candidate: e.candidate.toJSON() });
-  pc.ontrack = e => $('remote').srcObject = e.streams[0];
+  pc.ontrack = e => {
+    const media = new MediaStream([e.track]);
+    if (e.track.kind === 'audio') $('remote').srcObject = media;
+    else if ($('them')) $('them').querySelector('video').srcObject = media;
+  };
+  dc = pc.createDataChannel('state', { negotiated: true, id: 0 });
+  dc.onopen = share;
+  dc.onmessage = e => {
+    const { v, m } = JSON.parse(e.data);
+    $('them')?.classList.toggle('on', v);
+    if ($('them')) $('them').querySelector('b').textContent = names[callPeer] + (m ? ' 🔇' : '');
+  };
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'connected') { clearTimeout(ringTimer); callBox(`${names[callPeer]}님과 통화 중`, btn('끊기', hangup, 'bad')); }
+    if (pc.connectionState === 'connected') { clearTimeout(ringTimer); if ($('status')) $('status').textContent = '통화 중'; }
     if (pc.connectionState === 'failed') endCall('통화 연결이 끊겼습니다.');
   };
 }
@@ -287,7 +359,8 @@ async function setup() {
 function endCall(msg) {
   ring.pause();
   clearTimeout(ringTimer);
-  stream?.getTracks().forEach(t => t.stop()); pc?.close();
+  stream?.getTracks().forEach(t => t.stop()); vtrack?.stop(); pc?.close();
+  vtrack = vmode = vsender = dc = null; $('remote').srcObject = null; $('call').className = '';
   pc = stream = callPeer = callId = null; ice = [];
   $('call').hidden = true;
   if (msg) toast(msg);
@@ -296,10 +369,11 @@ function endCall(msg) {
 async function call(id) {
   if (callPeer) return toast('이미 통화 중입니다.');
   callPeer = id; callId = crypto.randomUUID();
-  callBox(`${names[id]}님에게 거는 중…`, btn('취소', hangup, 'bad'));
+  callScreen(`${names[id]}님에게 거는 중…`);
   playRing();
   try {
     await setup();
+    vsender = pc.addTransceiver('video').sender;
     await pc.setLocalDescription(await pc.createOffer());
     await send(id, 'offer', { sdp: pc.localDescription.toJSON() });
     await db.from('messages').insert({ to_id: id, body: '📞 음성 통화를 걸었습니다' });
@@ -318,10 +392,12 @@ async function onSignal({ id, from_id, type, data }) {
     callBox(`${names[from_id]}님의 전화`,
       btn('받기', async () => {
         clearTimeout(ringTimer); ring.pause();
-        callBox('연결 중…', btn('끊기', hangup, 'bad'));
+        callScreen('연결 중…');
         try {
           await setup();
           await pc.setRemoteDescription(data.sdp);
+          const vt = pc.getTransceivers().find(t => t.receiver.track.kind === 'video');
+          if (vt) { vt.direction = 'sendrecv'; vsender = vt.sender; }
           for (const c of ice.splice(0)) await pc.addIceCandidate(c);
           await pc.setLocalDescription(await pc.createAnswer());
           await send(callPeer, 'answer', { sdp: pc.localDescription.toJSON() });
