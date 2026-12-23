@@ -1,0 +1,264 @@
+// ▼ Supabase 프로젝트 값으로 바꾸세요 (anon 키는 공개해도 되는 키입니다)
+const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
+const SUPABASE_KEY = 'YOUR-ANON-KEY';
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+const btn = (text, onclick, className = '') => el('button', { type: 'button', textContent: text, onclick, className });
+const toast = t => {
+  $('toast').textContent = t; $('toast').hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').hidden = true, 3000);
+};
+
+let me, signup = false, tab = 'friends', peer = null, links = [], names = {}, unread = [], channel;
+
+/* ---------- 가입 / 로그인 ---------- */
+$('swap').onclick = () => {
+  signup = !signup;
+  $('nick').hidden = !signup; $('nick').required = signup;
+  $('submit').textContent = signup ? '가입하기' : '로그인';
+  $('swap').textContent = signup ? '로그인으로 돌아가기' : '회원가입하기';
+  $('authMsg').textContent = '';
+};
+
+$('authForm').onsubmit = async ev => {
+  ev.preventDefault();
+  const email = $('email').value.trim(), password = $('pw').value, nickname = $('nick').value.trim();
+  const say = t => $('authMsg').textContent = t;
+  $('submit').disabled = true;
+  try {
+    if (!signup) {
+      const { error } = await db.auth.signInWithPassword({ email, password });
+      if (error) say(/confirm/i.test(error.message) ? '이메일 인증을 먼저 완료해 주세요.' : '가입되지 않았거나 비밀번호가 틀렸습니다.');
+      return;
+    }
+    if (nickname.length < 2) return say('닉네임은 2자 이상이어야 합니다.');
+    const taken = await db.rpc('nickname_taken', { n: nickname });
+    if (taken.error) return say('서버에 연결할 수 없습니다.');
+    if (taken.data) return say('이미 사용 중인 닉네임입니다.');
+    const { data, error } = await db.auth.signUp({
+      email, password,
+      options: { data: { nickname }, emailRedirectTo: location.origin + location.pathname }
+    });
+    if (error) return say('가입 실패: ' + error.message);
+    if (data.user && data.user.identities?.length === 0) return say('이미 등록된 이메일입니다.');
+    say('인증 메일을 보냈습니다. 메일의 링크를 누른 뒤 로그인하세요.');
+  } finally { $('submit').disabled = false; }
+};
+
+db.auth.onAuthStateChange((_, session) => setTimeout(() => start(session?.user), 0));
+
+async function start(user) {
+  if (user?.id === me?.id) return;
+  if (!user) return location.reload();
+  me = user;
+  $('auth').hidden = true; $('app').hidden = false;
+  channel = db.channel('me')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, refresh)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, refresh)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'signals', filter: `to_id=eq.${me.id}` },
+      p => queue = queue.then(() => onSignal(p.new)).catch(() => endCall('통화 연결에 실패했습니다.')))
+    .subscribe();
+  await refresh();
+}
+
+/* ---------- 데이터 ---------- */
+async function loadNames(ids) {
+  const need = [...new Set(ids)].filter(i => !names[i]);
+  if (!need.length) return;
+  const { data } = await db.from('profiles').select('id,nickname').in('id', need);
+  data?.forEach(p => names[p.id] = p.nickname);
+}
+const other = r => r.from_id === me.id ? r.to_id : r.from_id;
+
+async function refresh() {
+  const [f, u] = await Promise.all([
+    db.from('friendships').select('*'),
+    db.from('messages').select('id,from_id').eq('to_id', me.id).is('read_at', null)
+  ]);
+  links = f.data || []; unread = u.data || [];
+  await loadNames([...links.map(other), ...unread.map(m => m.from_id)]);
+  const n = links.filter(r => r.status === 'pending' && r.to_id === me.id).length + unread.length;
+  $('count').textContent = n; $('count').hidden = !n;
+  render();
+}
+
+/* ---------- 화면 ---------- */
+const row = (name, ...actions) => el('div', { className: 'row' }, el('span', { textContent: name }), ...actions);
+const friends = () => links.filter(r => r.status === 'accepted').map(other);
+const requestRows = () => links.filter(r => r.status === 'pending' && r.to_id === me.id).map(r =>
+  row(`${names[r.from_id]}님의 친구 요청`,
+    btn('수락', async () => { await db.from('friendships').update({ status: 'accepted' }).eq('id', r.id); refresh(); }),
+    btn('거절', async () => { await db.from('friendships').delete().eq('id', r.id); refresh(); }, 'alt')));
+
+let version = 0;
+async function render() {
+  if (peer) return renderChat();
+  const v = ++version;
+  let title, items, empty;
+  if (tab === 'friends') {
+    title = '친구'; empty = '아직 친구가 없어요. 하단 검색에서 닉네임을 찾아보세요.';
+    items = friends().map(id => row(names[id], btn('메시지', () => openChat(id)), btn('📞 전화', () => call(id))));
+  } else if (tab === 'requests') {
+    title = '친구 요청'; empty = '받은 요청이 없어요.';
+    items = [...requestRows(), ...links.filter(r => r.status === 'pending' && r.from_id === me.id)
+      .map(r => row(`${names[r.to_id]}님에게 보냄`, el('small', { textContent: '대기 중' })))];
+  } else if (tab === 'alerts') {
+    title = '알림'; empty = '새 알림이 없어요.';
+    const from = [...new Set(unread.map(m => m.from_id))];
+    items = [...requestRows(), ...from.map(id => row(`${names[id]}님의 새 메시지`, btn('열기', () => openChat(id))))];
+  } else {
+    title = '최근 기록'; empty = '주고받은 기록이 없어요.';
+    const { data } = await db.from('messages').select('*').order('id', { ascending: false }).limit(100);
+    await loadNames((data || []).map(other));
+    const seen = new Set();
+    items = (data || []).filter(m => !seen.has(other(m)) && seen.add(other(m))).map(m =>
+      row(`${names[other(m)]}: ${m.body.slice(0, 40)}`,
+        el('small', { textContent: new Date(m.created_at).toLocaleDateString('ko') }),
+        btn('열기', () => openChat(other(m)), 'alt')));
+  }
+  if (v !== version || peer) return;
+  $('view').replaceChildren(el('h2', { textContent: title }), ...(items.length ? items : [el('p', { textContent: empty })]));
+}
+
+function openChat(id) {
+  peer = id;
+  const input = el('input', { placeholder: '메시지 입력', maxLength: 2000, ariaLabel: '메시지' });
+  const form = el('form', {}, input, el('button', { textContent: '보내기' }));
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const body = input.value.trim();
+    if (!body) return;
+    input.value = '';
+    const { error } = await db.from('messages').insert({ to_id: id, body });
+    if (error) { input.value = body; toast('전송하지 못했습니다.'); } else renderChat();
+  };
+  $('view').replaceChildren(el('div', { className: 'chat' },
+    row(names[id], btn('📞 전화', () => call(id)), btn('닫기', () => { peer = null; render(); }, 'alt')),
+    el('div', { id: 'log' }), form));
+  renderChat();
+}
+
+async function renderChat() {
+  const id = peer;
+  const { data } = await db.from('messages').select('*')
+    .or(`from_id.eq.${id},to_id.eq.${id}`).order('id', { ascending: false }).limit(100);
+  if (peer !== id || !$('log') || !data) return;
+  $('log').replaceChildren(...data.reverse().map(m =>
+    el('div', { className: m.from_id === me.id ? 'msg me' : 'msg', textContent: m.body })));
+  $('log').scrollTop = $('log').scrollHeight;
+  if (data.some(m => m.to_id === me.id && !m.read_at)) {
+    await db.from('messages').update({ read_at: new Date().toISOString() }).eq('from_id', id).is('read_at', null);
+    refresh();
+  }
+}
+
+/* ---------- 하단 바 / 검색 ---------- */
+$('dock').onclick = async e => {
+  const t = e.target.closest('[data-tab]')?.dataset.tab;
+  if (!t) return $('dock').classList.toggle('open');
+  if (t === 'logout') return db.auth.signOut();
+  $('dock').classList.remove('open'); document.activeElement.blur();
+  $('search').hidden = t !== 'search';
+  if (t === 'search') return $('q').focus();
+  tab = t; peer = null; render();
+};
+
+let timer;
+$('q').oninput = () => {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const q = $('q').value.trim();
+    if (!q) return $('results').replaceChildren();
+    const { data } = await db.from('profiles').select('id,nickname')
+      .ilike('nickname', `%${q.replace(/[\\%_]/g, '\\$&')}%`).neq('id', me.id).limit(20);
+    if (q !== $('q').value.trim()) return;
+    $('results').replaceChildren(...(data?.length ? data.map(p => {
+      const b = btn('친구 요청', async () => {
+        const { error } = await db.from('friendships').insert({ to_id: p.id });
+        toast(!error ? '친구 요청을 보냈습니다.' : error.code === '23505' ? '이미 요청했거나 친구입니다.' : '요청에 실패했습니다.');
+        refresh();
+      });
+      return row(p.nickname, b);
+    }) : [row('일치하는 닉네임이 없어요.')]));
+  }, 300);
+};
+
+/* ---------- 음성 통화 (WebRTC) ---------- */
+let pc, stream, callPeer, callId, ice = [], queue = Promise.resolve(), ringTimer;
+const send = (to, type, data = {}, id = callId) => db.from('signals').insert({ to_id: to, type, data: { ...data, callId: id } }).then();
+
+function callBox(text, ...actions) {
+  $('call').hidden = false;
+  $('call').replaceChildren(el('b', { textContent: text }), ...actions);
+}
+const hangup = () => { send(callPeer, 'bye'); endCall(); };
+
+async function setup() {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  // 일부 회사/모바일망에서는 TURN 서버를 여기에 추가해야 연결됩니다.
+  pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  stream.getTracks().forEach(t => pc.addTrack(t, stream));
+  pc.onicecandidate = e => e.candidate && send(callPeer, 'ice', { candidate: e.candidate.toJSON() });
+  pc.ontrack = e => $('remote').srcObject = e.streams[0];
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'connected') { clearTimeout(ringTimer); callBox(`${names[callPeer]}님과 통화 중`, btn('끊기', hangup, 'bad')); }
+    if (pc.connectionState === 'failed') endCall('통화 연결이 끊겼습니다.');
+  };
+}
+
+function endCall(msg) {
+  clearTimeout(ringTimer);
+  stream?.getTracks().forEach(t => t.stop()); pc?.close();
+  pc = stream = callPeer = callId = null; ice = [];
+  $('call').hidden = true;
+  if (msg) toast(msg);
+}
+
+async function call(id) {
+  if (callPeer) return toast('이미 통화 중입니다.');
+  callPeer = id; callId = crypto.randomUUID();
+  callBox(`${names[id]}님에게 거는 중…`, btn('취소', hangup, 'bad'));
+  try {
+    await setup();
+    await pc.setLocalDescription(await pc.createOffer());
+    await send(id, 'offer', { sdp: pc.localDescription.toJSON() });
+    await db.from('messages').insert({ to_id: id, body: '📞 음성 통화를 걸었습니다' });
+    ringTimer = setTimeout(() => { hangup(); toast('응답이 없습니다.'); }, 30000);
+  } catch { endCall('마이크를 사용할 수 없습니다.'); }
+}
+
+async function onSignal({ id, from_id, type, data }) {
+  db.from('signals').delete().eq('id', id).then();
+  if (type === 'offer') {
+    if (callPeer) return send(from_id, 'bye', {}, data.callId);
+    await loadNames([from_id]);
+    callPeer = from_id; callId = data.callId;
+    ringTimer = setTimeout(() => endCall('부재중 전화가 있습니다.'), 30000);
+    callBox(`${names[from_id]}님의 전화`,
+      btn('받기', async () => {
+        clearTimeout(ringTimer);
+        callBox('연결 중…', btn('끊기', hangup, 'bad'));
+        try {
+          await setup();
+          await pc.setRemoteDescription(data.sdp);
+          for (const c of ice.splice(0)) await pc.addIceCandidate(c);
+          await pc.setLocalDescription(await pc.createAnswer());
+          await send(callPeer, 'answer', { sdp: pc.localDescription.toJSON() });
+        } catch { if (callPeer) send(callPeer, 'bye'); endCall('통화를 받을 수 없습니다.'); }
+      }),
+      btn('거절', hangup, 'bad'));
+  } else if (from_id === callPeer && data.callId === callId) {
+    if (type === 'bye') return endCall('통화가 종료되었습니다.');
+    if (type === 'answer') {
+      await pc.setRemoteDescription(data.sdp);
+      for (const c of ice.splice(0)) await pc.addIceCandidate(c);
+    }
+    if (type === 'ice') pc?.remoteDescription ? await pc.addIceCandidate(data.candidate) : ice.push(data.candidate);
+  }
+}

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>모닥</title>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<style>
+:root{--sea:#12343b;--mist:#e8f1ee;--card:#fff;--ink:#17272a;--fire:#ffb84c;--red:#d9534f}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font-family:'Gowun Dodum',sans-serif;background:var(--mist);color:var(--ink);height:100dvh;overflow:hidden}
+h1,h2{font-family:Jua,sans-serif;font-weight:400;margin:0 0 12px}
+input,button{font:inherit;border-radius:12px;border:1px solid #b8cbc6;padding:10px 14px}
+button{background:var(--sea);color:#fff;border:0;cursor:pointer}
+button.alt{background:#d5e5e0;color:var(--ink)}button.bad{background:var(--red)}
+:focus-visible{outline:3px solid var(--fire)}
+#auth{height:100%;display:grid;place-items:center;background:var(--sea);padding:20px}
+#authForm{background:var(--card);padding:32px;border-radius:28px;width:min(360px,100%);display:grid;gap:10px}
+#main{height:100%;max-width:760px;margin:auto;padding:76px 16px 96px;display:flex;flex-direction:column}
+#view{flex:1;overflow:auto;min-height:0}
+.row{display:flex;gap:8px;align-items:center;background:var(--card);padding:10px 14px;border-radius:16px;margin-bottom:8px}
+.row span{flex:1;overflow-wrap:anywhere}.row small{opacity:.6}
+#log{display:flex;flex-direction:column;gap:6px;overflow:auto;flex:1;min-height:0}
+.msg{background:var(--card);padding:8px 14px;border-radius:18px;max-width:75%;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--fire)}
+.chat{height:100%;display:flex;flex-direction:column;gap:10px}
+.chat form{display:flex;gap:8px}.chat form input{flex:1;min-width:0}
+#search{position:fixed;top:14px;left:50%;translate:-50% 0;width:min(520px,92%);z-index:3}
+#search input{width:100%;box-shadow:0 8px 24px #12343b33}
+#results{max-height:50vh;overflow:auto;margin-top:6px}
+#dock{position:fixed;bottom:0;left:50%;translate:-50% calc(100% - 14px);transition:translate .25s;display:flex;gap:8px;align-items:center;padding:20px 8px 10px;z-index:5;white-space:nowrap}
+#dock:hover,#dock:focus-within,#dock.open{translate:-50% 0}
+.tray{display:flex;gap:4px;background:var(--sea);padding:8px;border-radius:22px;box-shadow:0 0 0 3px #fff8}
+.tray button{padding:10px;font-size:13px;transition:transform .15s}
+.tray button:hover{transform:translateY(-6px) scale(1.1);background:#24525b}
+#bell{position:relative;font-size:20px}
+#count{position:absolute;top:-8px;right:-4px;background:var(--red);border-radius:99px;font-size:12px;padding:1px 7px}
+#call{position:fixed;top:80px;right:16px;background:var(--sea);color:#fff;padding:20px;border-radius:24px;z-index:6;display:grid;gap:10px}
+#toast{position:fixed;top:70px;left:50%;translate:-50% 0;background:var(--ink);color:#fff;padding:8px 16px;border-radius:99px;z-index:7}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<section id="auth">
+  <form id="authForm">
+    <h1>🔥 모닥</h1>
+    <input id="email" type="email" placeholder="이메일" autocomplete="email" required>
+    <input id="pw" type="password" placeholder="비밀번호 (8자 이상)" minlength="8" required>
+    <input id="nick" placeholder="닉네임 (2~16자)" minlength="2" maxlength="16" hidden>
+    <button id="submit">로그인</button>
+    <button type="button" class="alt" id="swap">회원가입하기</button>
+    <p id="authMsg" role="status"></p>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <div id="search" hidden>
+    <input id="q" placeholder="닉네임으로 검색" aria-label="닉네임 검색">
+    <div id="results"></div>
+  </div>
+  <main id="main"><div id="view"></div></main>
+  <nav id="dock">
+    <div class="tray">
+      <button data-tab="search">🔍 검색</button>
+      <button data-tab="friends">👥 친구</button>
+      <button data-tab="requests">💌 친구 요청</button>
+      <button data-tab="recent">🕘 최근 기록</button>
+      <button data-tab="logout">나가기</button>
+    </div>
+    <button id="bell" data-tab="alerts" aria-label="알림">🔔<span id="count" hidden></span></button>
+  </nav>
+  <div id="call" hidden></div>
+  <audio id="remote" autoplay></audio>
+</div>
+<div id="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
