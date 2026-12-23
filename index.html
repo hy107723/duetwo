@@ -33,8 +33,10 @@ button.alt{background:#d5e5e0;color:var(--ink)}button.bad{background:var(--red)}
 .tray{display:flex;gap:4px;background:var(--sea);padding:8px;border-radius:22px;box-shadow:0 0 0 3px #fff8}
 .tray button{padding:10px;font-size:13px;transition:transform .15s}
 .tray button:hover{transform:translateY(-6px) scale(1.1);background:#24525b}
-#bell{position:relative;font-size:20px}
-#count{position:absolute;top:-8px;right:-4px;background:var(--red);border-radius:99px;font-size:12px;padding:1px 7px}
+.tray button{position:relative}
+.badge{position:absolute;top:-6px;right:-4px;min-width:16px;padding:0 4px;background:var(--red);border-radius:99px;font-size:11px;line-height:16px}
+#logout{position:fixed;right:10px;bottom:18px;z-index:6;font-size:11px;padding:4px 8px}
+@media(max-width:600px){#logout{bottom:72px}}
 #call{position:fixed;top:80px;right:16px;background:var(--sea);color:#fff;padding:20px;border-radius:24px;z-index:6;display:grid;gap:10px}
 #toast{position:fixed;top:70px;left:50%;translate:-50% 0;background:var(--ink);color:#fff;padding:8px 16px;border-radius:99px;z-index:7}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -63,18 +65,17 @@ button.alt{background:#d5e5e0;color:var(--ink)}button.bad{background:var(--red)}
     <div class="tray">
       <button data-tab="search">🔍 검색</button>
       <button data-tab="friends">👥 친구</button>
-      <button data-tab="requests">💌 친구 요청</button>
-      <button data-tab="recent">🕘 최근 기록</button>
-      <button data-tab="logout">나가기</button>
+      <button data-tab="requests">💌 친구 요청<span class="badge" id="reqCount" hidden></span></button>
+      <button data-tab="recent">🕘 최근 기록<span class="badge" id="recentCount" hidden></span></button>
     </div>
-    <button id="bell" data-tab="alerts" aria-label="알림">🔔<span id="count" hidden></span></button>
   </nav>
+  <button id="logout" type="button">로그아웃</button>
   <div id="call" hidden></div>
   <audio id="remote" autoplay></audio>
 </div>
 <div id="toast" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
