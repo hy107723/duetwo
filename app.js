@@ -1,6 +1,6 @@
 // ▼ Supabase 프로젝트 값으로 바꾸세요 (anon 키는 공개해도 되는 키입니다)
-const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
-const SUPABASE_KEY = 'YOUR-ANON-KEY';
+const SUPABASE_URL = 'https://nwcjtnynjyijlkmwgzmz.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_iF7X0YYy6ixGL9ksOJzA-g_B9UTscqM';
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const $ = id => document.getElementById(id);
