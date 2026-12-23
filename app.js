@@ -182,7 +182,26 @@ $('dock').onclick = async e => {
   tab = t; peer = null; render();
 };
 
+$('gear').onclick = () => {
+  $('menu').hidden = !$('menu').hidden;
+  $('gear').setAttribute('aria-expanded', !$('menu').hidden);
+};
 $('logout').onclick = () => db.auth.signOut();
+let leaving;
+$('leave').onclick = async () => {
+  // 실수 방지: 5초 안에 한 번 더 눌러야 탈퇴합니다
+  if (!leaving) {
+    $('leave').textContent = '한 번 더 누르면 영구 삭제';
+    leaving = setTimeout(() => { leaving = null; $('leave').textContent = '회원 탈퇴'; }, 5000);
+    return;
+  }
+  clearTimeout(leaving); leaving = null; $('leave').textContent = '회원 탈퇴';
+  if (callPeer) hangup();
+  const { error } = await db.rpc('delete_account');
+  if (error) return toast('탈퇴 실패: ' + error.message);
+  try { localStorage.removeItem(seenKey()); } catch {}
+  await db.auth.signOut({ scope: 'local' });
+};
 
 let timer;
 $('q').oninput = () => {
@@ -190,9 +209,10 @@ $('q').oninput = () => {
   timer = setTimeout(async () => {
     const q = $('q').value.trim();
     if (!q) return $('results').replaceChildren();
-    const { data } = await db.from('profiles').select('id,nickname')
+    const { data, error } = await db.from('profiles').select('id,nickname')
       .ilike('nickname', `%${q.replace(/[\\%_]/g, '\\$&')}%`).neq('id', me.id).limit(20);
     if (q !== $('q').value.trim()) return;
+    if (error) return $('results').replaceChildren(row('검색 오류: ' + error.message));
     $('results').replaceChildren(...(data?.length ? data.map(p => {
       const b = btn('친구 요청', async () => {
         const { error } = await db.from('friendships').insert({ to_id: p.id });
