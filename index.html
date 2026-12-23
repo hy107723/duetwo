@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>모닥</title>
+<title>Due Two</title>
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap" rel="stylesheet">
 <style>
 :root{--sea:#12343b;--mist:#e8f1ee;--card:#fff;--ink:#17272a;--fire:#ffb84c;--red:#d9534f}
@@ -42,12 +43,22 @@ button.alt{background:#d5e5e0;color:var(--ink)}button.bad{background:var(--red)}
 #call{position:fixed;top:80px;right:16px;background:var(--sea);color:#fff;padding:20px;border-radius:24px;z-index:6;display:grid;gap:10px}
 #toast{position:fixed;top:70px;left:50%;translate:-50% 0;background:var(--ink);color:#fff;padding:8px 16px;border-radius:99px;z-index:7}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+body,#auth{background:#fff}#authForm{border:1px solid #ddd}
+.brand{font-family:'Dancing Script',cursive;font-size:44px}
+.row,.msg{background:#fff;border:1px solid #e5e5e5}.msg.me{background:#f1f1f1}.msg small{display:block;font-size:11px;opacity:.6}
+button{background:#111}button.alt{background:#eee}button.ok{background:#15803d}button.bad{background:#c62828}
+.state{color:#000;font-size:14px}
+.tray{background:radial-gradient(160px circle at var(--x,50%) var(--y,0%),#fff,#fff0 70%),#7896b42e;backdrop-filter:blur(16px) saturate(180%);border:1px solid #fff;box-shadow:0 8px 30px #0003,inset 0 0 0 1px #0001}
+.tray button,.tray button:hover{background:transparent;color:#000}.tray button:hover{background:#ffffffb0}
+#bell{position:fixed;right:92px;bottom:18px;z-index:6;font-size:16px;padding:4px 10px;background:#fff;color:#000;border:1px solid #ddd}
+#call{width:max(260px,12.5vw);min-height:max(150px,12.5vh);background:#fff;color:#000;border:1px solid #ddd;box-shadow:0 12px 40px #0004;align-content:center;text-align:center}
+@media(max-width:600px){#bell{bottom:72px}.tray button{font-size:11px;padding:8px 6px}}
 </style>
 </head>
 <body>
 <section id="auth">
   <form id="authForm">
-    <h1>🔥 모닥</h1>
+    <h1 class="brand">Due Two</h1>
     <input id="email" type="email" placeholder="이메일" autocomplete="email" required>
     <input id="pw" type="password" placeholder="비밀번호 (8자 이상)" minlength="8" required>
     <input id="nick" placeholder="닉네임 (2~16자)" minlength="2" maxlength="16" hidden>
@@ -65,12 +76,14 @@ button.alt{background:#d5e5e0;color:var(--ink)}button.bad{background:var(--red)}
   <main id="main"><div id="view"></div></main>
   <nav id="dock">
     <div class="tray">
+      <button data-tab="home">🏠 홈</button>
       <button data-tab="search">🔍 검색</button>
       <button data-tab="friends">👥 친구</button>
       <button data-tab="requests">💌 친구 요청<span class="badge" id="reqCount" hidden></span></button>
       <button data-tab="recent">🕘 최근 기록<span class="badge" id="recentCount" hidden></span></button>
     </div>
   </nav>
+  <button id="bell" type="button" aria-label="알림">🔔<span class="badge" id="bellCount" hidden></span></button>
   <div id="settings">
     <div id="menu" hidden>
       <button id="logout" type="button">로그아웃</button>
@@ -84,6 +97,6 @@ button.alt{background:#d5e5e0;color:var(--ink)}button.bad{background:var(--red)}
 <div id="toast" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
